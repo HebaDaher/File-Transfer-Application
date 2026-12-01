@@ -1,59 +1,61 @@
 # file_client.py
-import socket
+# Command-line client for file_server.py.
+# Run: python3 file_client.py  (it asks for the server IP and the command)
+
 import os
+import socket
 
-# Create a directory to save downloaded files if it doesn't exist
-if not os.path.exists('client_files'):
-    os.makedirs('client_files')
+from protocol import recv_file, recv_text, safe_filename, send_file, send_text
 
-host = input("Enter server IP (e.g., 127.0.0.1 for local): ")
-port = 5001
+DOWNLOAD_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "client_files")
+PORT = 5001
 
-client_socket = socket.socket()
-client_socket.connect((host, port))
-print("Connected to server.")
 
-command = input("Enter 'upload' to upload a file OR 'download' to download a file: ").lower()
-client_socket.send(command.encode())
+def main():
+    os.makedirs(DOWNLOAD_DIR, exist_ok=True)
 
-if command == "upload":
-    filepath = input("Enter path of file to upload: ")
-    filename = os.path.basename(filepath)
-    filesize = os.path.getsize(filepath)
+    host = input("Enter server IP (e.g., 127.0.0.1 for local): ").strip() or "127.0.0.1"
+    command = input("Enter 'upload', 'download' or 'list': ").strip().lower()
 
-    client_socket.send(filename.encode())
-    client_socket.send(str(filesize).encode())
+    if command == "upload":
+        filepath = input("Enter path of file to upload: ").strip()
+        if not os.path.isfile(filepath):
+            print("ERROR: that file does not exist.")
+            return
 
-    with open(filepath, "rb") as f:
-        while True:
-            data = f.read(4096)
-            if not data:
-                break
-            client_socket.sendall(data)
+    with socket.create_connection((host, PORT)) as client_socket:
+        print("Connected to server.")
+        send_text(client_socket, command)
 
-    print(f"File uploaded successfully: {filename}")
+        if command == "upload":
+            send_text(client_socket, os.path.basename(filepath))
+            size = send_file(client_socket, filepath)
+            reply = recv_text(client_socket)
+            if reply == "OK":
+                print(f"File uploaded successfully: {os.path.basename(filepath)} ({size} bytes)")
+            else:
+                print(reply)
 
-elif command == "download":
-    filename = input("Enter the file name to download: ")
-    client_socket.send(filename.encode())
+        elif command == "download":
+            filename = safe_filename(input("Enter the file name to download: "))
+            send_text(client_socket, filename)
+            reply = recv_text(client_socket)
+            if reply == "OK":
+                size = recv_file(client_socket, os.path.join(DOWNLOAD_DIR, filename))
+                print(f"File downloaded successfully: {filename} ({size} bytes) -> client_files/")
+            else:
+                print(reply)
 
-    response = client_socket.recv(1024)
-    if response == b"OK":
-        filesize = int(client_socket.recv(1024).decode())
-        filepath = os.path.join('client_files', filename)
+        elif command == "list":
+            names = recv_text(client_socket, max_len=10_000_000)
+            print("Files on the server:")
+            print(names if names else "(none)")
 
-        with open(filepath, "wb") as f:
-            bytes_read = 0
-            while bytes_read < filesize:
-                data = client_socket.recv(4096)
-                if not data:
-                    break
-                f.write(data)
-                bytes_read += len(data)
+        else:
+            print(recv_text(client_socket))
 
-        print(f"File downloaded successfully: {filename}")
-    else:
-        print("ERROR: File not found on server!")
+    print("Connection closed.")
 
-client_socket.close()
-print("Connection closed.")
+
+if __name__ == "__main__":
+    main()

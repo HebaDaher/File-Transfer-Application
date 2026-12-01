@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+# transferred files (keep the folders)
+client_files/*
+!client_files/.gitkeep
+server_files/*
+!server_files/.gitkeep
